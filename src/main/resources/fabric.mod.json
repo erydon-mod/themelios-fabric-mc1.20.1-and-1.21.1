@@ -23,6 +23,7 @@
       "com.oliver.erydonthemelios.ErydonThemelios"
     ],
     "client": [
+      "com.oliver.erydonthemelios.client.RendererNotice",
       "com.oliver.erydonthemelios.ErydonThemeliosClient"
     ],
     "rei_client": [

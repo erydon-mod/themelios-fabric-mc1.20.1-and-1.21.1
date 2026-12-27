@@ -65,3 +65,10 @@ licences of Themelios' own code or assets.
 This runtime font is separate from the rendered lettering in the existing
 branding images. Shared GUI textures retain Oliver's restricted licence; their
 provenance is recorded in [docs/SETTINGS_STYLE.md](docs/SETTINGS_STYLE.md).
+
+## Indium
+
+Fabric 1.20.1 builds include [Indium 1.0.36](https://modrinth.com/mod/indium/version/nQHYSjxO)
+by comp500 as an unmodified nested client mod. Its Apache License 2.0 and
+upstream notices remain inside the nested JAR. See the
+[Indium source](https://github.com/comp500/Indium).

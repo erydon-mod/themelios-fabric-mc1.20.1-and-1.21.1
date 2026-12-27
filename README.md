@@ -5,15 +5,21 @@
 ERYDON Themelios provides ERYDON's compact catalogue of basic architectural shapes
 for Minecraft 1.20.1.
 
-Version 1.7.2 uses native 16x textures. The unified ERYDON Collection 32x and
+Version 1.7.3 uses native 16x textures. The unified ERYDON Collection 32x and
 64x resource packs support ERYDON Themelios, ERYDON, and Daedalon together.
 Connected textures are rendered by the built-in Synapheia engine; Continuity
 is neither required nor bundled.
 
 Install with Fabric Loader 0.16.10 or newer and Fabric API for Minecraft
 1.20.1, using Java 17.
-Sodium and Iris are optional. If you use Sodium 0.5.x, also install a compatible
-Indium release so connected textures work.
+
+Plain Fabric uses Indigo from Fabric API. For Sodium 0.5.13, builds from this
+source include Indium 1.0.36 for Minecraft 1.20.1. Fabric Loader selects one
+compatible copy, even with multiple Collection mods. You can keep an existing
+working Indium installation. If your older build lacks the bridge, install
+[Indium 1.0.36](https://modrinth.com/mod/indium/version/nQHYSjxO) alongside
+Sodium on the client and restart. For plain Fabric, remove standalone Indium
+along with Sodium and its add-ons. Iris and shaders are optional.
 
 **Changed in 1.7.1**
 
@@ -63,4 +69,4 @@ bash ./gradlew --no-daemon remapJar
 ```
 
 The output is
-`build/libs/themelios-fabric-mc1.20.1-compat2-1.7.2.jar`.
+`build/libs/themelios-fabric-mc1.20.1-compat2-1.7.3.jar`.
