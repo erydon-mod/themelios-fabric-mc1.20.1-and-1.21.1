@@ -5,7 +5,7 @@
 ERYDON Themelios provides ERYDON's compact catalogue of basic architectural shapes
 for Minecraft 1.20.1.
 
-Version 1.7.3 uses native 16x textures. The unified ERYDON Collection 32x and
+Version 1.7.4 uses native 16x textures. The unified ERYDON Collection 32x and
 64x resource packs support ERYDON Themelios, ERYDON, and Daedalon together.
 Connected textures are rendered by the built-in Synapheia engine; Continuity
 is neither required nor bundled.
@@ -20,6 +20,18 @@ working Indium installation. If your older build lacks the bridge, install
 [Indium 1.0.36](https://modrinth.com/mod/indium/version/nQHYSjxO) alongside
 Sodium on the client and restart. For plain Fabric, remove standalone Indium
 along with Sodium and its add-ons. Iris and shaders are optional.
+
+**Changed in 1.7.4**
+
+Themelios skips fully covered faces where stone layers, slices, posts, slabs
+and matching cylinder ends meet. Synapheia also does less work on textures
+that fit within one block. Upper layers now stay against the ceiling whichever
+mod supplies the shared model.
+
+If a custom resource pack changes these shapes and you see missing faces,
+add `-Derydon.perf.stoneFaceCulling=false` to the client JVM arguments and
+restart Minecraft. This disables the extra face culling in both Themelios and
+compatible ERYDON builds.
 
 **Changed in 1.7.1**
 
@@ -69,4 +81,4 @@ bash ./gradlew --no-daemon remapJar
 ```
 
 The output is
-`build/libs/themelios-fabric-mc1.20.1-compat2-1.7.3.jar`.
+`build/libs/themelios-fabric-mc1.20.1-compat2-1.7.4.jar`.

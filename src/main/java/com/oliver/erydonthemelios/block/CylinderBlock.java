@@ -34,6 +34,15 @@ public class CylinderBlock extends Block implements Waterloggable {
     }
 
     @Override
+    public boolean isSideInvisible(BlockState state, BlockState neighbor, Direction side) {
+        // Only matching end caps touch. The square collision box never covers a side.
+        return StoneFaceCulling.ENABLED && side.getAxis() == Direction.Axis.Y && getClass() == CylinderBlock.class
+                && neighbor.getBlock() instanceof CylinderBlock other && other.getClass() == CylinderBlock.class
+                && shape.getMin(Direction.Axis.X) == other.shape.getMin(Direction.Axis.X)
+                && shape.getMax(Direction.Axis.X) == other.shape.getMax(Direction.Axis.X);
+    }
+
+    @Override
     public VoxelShape getOutlineShape(BlockState state, BlockView world, BlockPos pos, ShapeContext context) {
         return shape;
     }
