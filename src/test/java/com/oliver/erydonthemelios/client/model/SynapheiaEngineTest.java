@@ -1,8 +1,12 @@
 package com.oliver.erydonthemelios.client.model;
 
+import net.minecraft.resource.DirectoryResourcePack;
+import net.minecraft.resource.LifecycledResourceManagerImpl;
+import net.minecraft.resource.ResourceType;
 import net.minecraft.util.Identifier;
 import net.minecraft.util.math.Direction;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 
 import java.io.InputStream;
 import java.nio.file.Files;
@@ -14,6 +18,7 @@ import java.util.stream.IntStream;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 final class SynapheiaEngineTest {
@@ -60,7 +65,7 @@ final class SynapheiaEngineTest {
         Identifier legacy = new Identifier("themelios", "aganite_block_aged");
         Identifier canonical = new Identifier("themelios", "aganite_aged_block");
         SynapheiaManifest.Rule rule = new SynapheiaManifest.Rule(
-                new Identifier("minecraft", "optifine/ctm/themelios/aganite.properties"),
+                new Identifier("minecraft", "synapheia/themelios/aganite.properties"),
                 "test", SynapheiaManifest.Method.REPEAT, tiles,
                 Set.of(Direction.values()), Set.of(legacy), Set.of(), true, 10,
                 SynapheiaManifest.OverlayLayer.CUTOUT);
@@ -87,8 +92,59 @@ final class SynapheiaEngineTest {
     }
 
     @Test
+    void resourceStackReadsOnlyPrivateRulesAndKeepsLegacySpriteIds(@TempDir Path temp) throws Exception {
+        Path base = temp.resolve("native");
+        Path overrides = temp.resolve("overrides");
+        String path = "assets/minecraft/synapheia/themelios/stone/base.properties";
+        String rule = "method=repeat\nwidth=6\nheight=6\nmatchBlocks=themelios:aganite_block\n";
+        for (Path pack : List.of(base, overrides)) Files.createDirectories(pack.resolve(path).getParent());
+        Files.writeString(base.resolve(path), rule + "tiles=36-71\n");
+        Files.writeString(overrides.resolve(path), rule + "tiles=./0.png 1-34 textures/optifine/ctm/stone/35\n"
+                + "matchTiles=./source\n");
+        for (String folder : List.of("minecraft/optifine/ctm", "minecraft/mcpatcher/ctm",
+                "other/synapheia/themelios", "minecraft/synapheia/erydon", "minecraft/synapheia/themelios_extra")) {
+            Path dir = Files.createDirectories(overrides.resolve("assets/" + folder));
+            Files.writeString(dir.resolve("bad.properties"), "\ufeffmethod=fixed\n");
+            Files.writeString(dir.resolve("foreign.properties"), rule + "tiles=36-71\npriority=999\n");
+        }
+        try (var manager = new LifecycledResourceManagerImpl(ResourceType.CLIENT_RESOURCES, List.of(
+                pack("native", base), pack("overrides", overrides)))) {
+            var rules = SynapheiaManifest.load(manager).rules();
+            assertEquals(1, rules.size());
+            var selected = rules.get(0);
+            assertEquals("overrides", selected.sourcePack());
+            assertEquals("minecraft:optifine/ctm/themelios/stone/0", selected.tiles().get(0).toString());
+            assertEquals("minecraft:optifine/ctm/themelios/stone/34", selected.tiles().get(34).toString());
+            assertEquals("minecraft:optifine/ctm/stone/35", selected.tiles().get(35).toString());
+            assertEquals("minecraft:optifine/ctm/themelios/stone/source", selected.matchTiles().iterator().next().toString());
+        }
+        Files.writeString(base.resolve(path), "\ufeffmethod=fixed\n");
+        try (var manager = new LifecycledResourceManagerImpl(ResourceType.CLIENT_RESOURCES,
+                List.of(pack("native", base)))) {
+            var error = assertThrows(IllegalStateException.class, () -> SynapheiaManifest.load(manager));
+            assertTrue(error.getMessage().contains("minecraft:synapheia/themelios/stone/base.properties"));
+        }
+    }
+
+    private static DirectoryResourcePack pack(String id, Path path) {
+        return new DirectoryResourcePack(id, path, true);
+    }
+
+    @Test
     void everyProductionRuleUsesASupportedSynapheiaMethod() throws Exception {
-        Path root = Path.of("src/main/resources/assets/minecraft/optifine/ctm");
+        Path root = Path.of("src/main/resources/assets/minecraft/synapheia/themelios");
+        try (var namespaces = Files.list(Path.of("src/main/resources/assets"))) {
+            for (Path namespace : namespaces.filter(Files::isDirectory).toList()) {
+                for (String legacy : List.of("optifine/ctm", "mcpatcher/ctm")) {
+                    Path publicRules = namespace.resolve(legacy);
+                    if (!Files.isDirectory(publicRules)) continue;
+                    try (var paths = Files.walk(publicRules)) {
+                        assertTrue(paths.noneMatch(file -> file.toString().endsWith(".properties")),
+                                "Rules leaked into " + publicRules);
+                    }
+                }
+            }
+        }
         int repeat = 0;
         int overlay = 0;
         try (var paths = Files.walk(root)) {

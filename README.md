@@ -5,7 +5,15 @@
 ERYDON Themelios provides ERYDON's compact catalogue of basic architectural shapes
 for Minecraft 1.20.1.
 
-Version 1.7.2 uses native 16x textures. The unified ERYDON Collection 32x and
+Use compat3 builds of all installed family mods. If you use a Collection
+resource pack, choose its compat3 release too.
+Themelios reads connected texture rules only from
+`assets/minecraft/synapheia/themelios/`. For custom packs move just the
+`.properties` files from `assets/minecraft/optifine/ctm/themelios/`, keeping
+their relative paths. Keep images and atlas entries at their existing paths.
+Reload with F3+T after changing packs.
+
+Version 1.7.3 uses native 16x textures. The unified ERYDON Collection 32x and
 64x resource packs support ERYDON Themelios, ERYDON, and Daedalon together.
 Connected textures are rendered by the built-in Synapheia engine; Continuity
 is neither required nor bundled.
@@ -35,6 +43,9 @@ for the matching source.
 
 ## Development checks
 
+See [Stone meshes](docs/STONE_MESHES.md) for coverage, resource-pack behaviour
+and the geometry checks.
+
 Use Java 17 and Python 3 to run source validation without packaging a JAR:
 
 ```text
@@ -63,4 +74,4 @@ bash ./gradlew --no-daemon remapJar
 ```
 
 The output is
-`build/libs/themelios-fabric-mc1.20.1-compat2-1.7.2.jar`.
+`build/libs/themelios-fabric-mc1.20.1-compat3-1.7.3.jar`.

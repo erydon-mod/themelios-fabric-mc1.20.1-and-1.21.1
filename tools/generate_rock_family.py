@@ -285,8 +285,7 @@ def write_ctm_properties() -> None:
         RESOURCES
         / "assets"
         / "minecraft"
-        / "optifine"
-        / "ctm"
+        / "synapheia"
         / "themelios"
     )
     for material in MATERIALS:
@@ -565,8 +564,7 @@ def validate_ctm_properties() -> None:
         RESOURCES
         / "assets"
         / "minecraft"
-        / "optifine"
-        / "ctm"
+        / "synapheia"
         / "themelios"
     )
     properties = sorted(root.glob("*_rock/*.properties"))
