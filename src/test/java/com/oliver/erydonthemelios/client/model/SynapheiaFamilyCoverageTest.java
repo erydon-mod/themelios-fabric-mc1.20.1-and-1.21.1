@@ -226,7 +226,7 @@ final class SynapheiaFamilyCoverageTest {
     private static List<SynapheiaManifest.Rule> productionRules() throws Exception {
         Path resources = Path.of("src/main/resources/assets/minecraft");
         List<SynapheiaManifest.Rule> rules = new ArrayList<>();
-        try (var paths = Files.walk(resources.resolve("optifine/ctm"))) {
+        try (var paths = Files.walk(resources.resolve(SynapheiaManifest.ROOT))) {
             for (Path path : paths.filter(file -> file.toString().endsWith(".properties")).sorted().toList()) {
                 Properties properties = new Properties();
                 try (InputStream input = Files.newInputStream(path)) {
@@ -252,7 +252,7 @@ final class SynapheiaFamilyCoverageTest {
         int tileCount = method == SynapheiaManifest.Method.REPEAT ? 36 : 47;
         List<Identifier> tiles = IntStream.range(0, tileCount)
                 .mapToObj(index -> id("testpack:block/" + name + "/" + index)).toList();
-        return new SynapheiaManifest.Rule(id("minecraft:optifine/ctm/" + name + ".properties"),
+        return new SynapheiaManifest.Rule(id("minecraft:synapheia/themelios/" + name + ".properties"),
                 "testpack", method, tiles, faces, blocks, matchTiles, true, priority,
                 SynapheiaManifest.OverlayLayer.CUTOUT);
     }
