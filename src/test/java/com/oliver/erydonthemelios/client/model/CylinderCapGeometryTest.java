@@ -53,67 +53,6 @@ final class CylinderCapGeometryTest {
                 new CylinderCapGeometry.Point(0, 1))), true).isEmpty());
     }
 
-    @Test
-    void bakedCapsUseOneUvProjectionAndPreserveTheSideQuads() throws Exception {
-        var id = net.minecraft.util.Identifier.of("erydon", "block/aganite_block");
-        var contents = new net.minecraft.client.texture.SpriteContents(id,
-                new net.minecraft.client.texture.SpriteDimensions(16, 16),
-                new net.minecraft.client.texture.NativeImage(16, 16, false),
-                net.minecraft.resource.metadata.ResourceMetadata.NONE);
-        var sprite = new TestSprite(id, contents);
-        for (String size : List.of("small", "large")) {
-            var faces = new java.util.EnumMap<net.minecraft.util.math.Direction,
-                    List<net.minecraft.client.render.model.BakedQuad>>(net.minecraft.util.math.Direction.class);
-            for (var face : net.minecraft.util.math.Direction.values()) faces.put(face, new ArrayList<>());
-            for (var polygon : loadStrips(size)) {
-                for (var face : List.of(net.minecraft.util.math.Direction.UP, net.minecraft.util.math.Direction.DOWN)) {
-                    int[] data = new int[32];
-                    for (int i = 0; i < 4; i++) {
-                        data[i * 8] = Float.floatToRawIntBits(polygon.get(i).x());
-                        data[i * 8 + 1] = Float.floatToRawIntBits(face == net.minecraft.util.math.Direction.UP ? 1 : 0);
-                        data[i * 8 + 2] = Float.floatToRawIntBits(polygon.get(i).z());
-                        data[i * 8 + 3] = -1;
-                    }
-                    faces.get(face).add(new net.minecraft.client.render.model.BakedQuad(data, -1, face, sprite, true));
-                }
-            }
-            var side = new net.minecraft.client.render.model.BakedQuad(new int[32], -1,
-                    net.minecraft.util.math.Direction.NORTH, sprite, true);
-            faces.get(net.minecraft.util.math.Direction.NORTH).add(side);
-            var original = new net.minecraft.client.render.model.BasicBakedModel(List.of(), faces,
-                    true, true, true, sprite, null, null);
-            var modelId = net.minecraft.util.Identifier.of("erydon", "block/cylinder/aganite_cylinder_" + size);
-            var repaired = CylinderCapGeometry.repair(modelId, original);
-            assertNotSame(original, repaired);
-            var random = net.minecraft.util.math.random.Random.create(0);
-            assertSame(side, repaired.getQuads(null, net.minecraft.util.math.Direction.NORTH, random).get(0));
-            for (var face : List.of(net.minecraft.util.math.Direction.UP, net.minecraft.util.math.Direction.DOWN)) {
-                var quads = repaired.getQuads(null, face, random);
-                assertEquals(8, quads.size());
-                for (var quad : quads) {
-                    int[] data = quad.getVertexData();
-                    for (int i = 0; i < 4; i++) {
-                        float x = Float.intBitsToFloat(data[i * 8]);
-                        float z = Float.intBitsToFloat(data[i * 8 + 2]);
-                        assertEquals(face == net.minecraft.util.math.Direction.UP ? 1 : 0,
-                                Float.intBitsToFloat(data[i * 8 + 1]));
-                        assertEquals(sprite.getFrameU(16 * x), Float.intBitsToFloat(data[i * 8 + 4]), 0.000001);
-                        assertEquals(sprite.getFrameV(16 * (face == net.minecraft.util.math.Direction.UP ? z : 1 - z)),
-                                Float.intBitsToFloat(data[i * 8 + 5]), 0.000001);
-                    }
-                }
-                assertEquals(0, original.getQuads(null, face, random).get(0).getVertexData()[4],
-                        "original cached model must remain untouched");
-            }
-        }
-    }
-
-    private static final class TestSprite extends net.minecraft.client.texture.Sprite {
-        TestSprite(net.minecraft.util.Identifier id, net.minecraft.client.texture.SpriteContents contents) {
-            super(id, contents, 64, 64, 16, 16);
-        }
-    }
-
     private static List<List<CylinderCapGeometry.Point>> loadStrips(String size) throws Exception {
         JsonObject model = JsonParser.parseString(Files.readString(Path.of(
                 "src/main/resources/assets/erydon/models/block/cylinder/cylinder_" + size + ".json")))

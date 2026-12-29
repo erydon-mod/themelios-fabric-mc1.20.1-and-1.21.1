@@ -17,30 +17,33 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Properties;
 import java.util.Set;
-import java.util.TreeMap;
 
 /** Builds Synapheia's immutable rule manifest from the active CTM resource stack. */
 final class SynapheiaManifest {
-    private static final List<String> ROOTS = List.of("optifine/ctm", "mcpatcher/ctm");
+    static final String ROOT = "synapheia/" + ErydonThemelios.MOD_ID;
+    private static final String SPRITE_ROOT = "optifine/ctm/themelios";
     private static final Set<Direction> ALL_FACES = Set.copyOf(EnumSet.allOf(Direction.class));
     private static final Comparator<Rule> RULE_ORDER = Comparator
             .comparingInt(Rule::priority).reversed()
             .thenComparing((Rule rule) -> rule.matchTiles().isEmpty())
-            .thenComparing(rule -> rule.resourceId().toString());
+            .thenComparing(rule -> rule.resourceId().getPath());
 
     private SynapheiaManifest() {
     }
 
-    static Prepared load(ResourceManager manager) {
-        Map<Identifier, Resource> resources = new TreeMap<>(Comparator.comparing(Identifier::toString));
-        for (String root : ROOTS) {
-            resources.putAll(manager.findResources(root, id -> id.getPath().endsWith(".properties")));
-        }
+    private static boolean isRule(Identifier id) {
+        return "minecraft".equals(id.getNamespace()) && id.getPath().startsWith(ROOT + "/")
+                && id.getPath().endsWith(".properties");
+    }
 
-        List<Rule> rules = new ArrayList<>();
+    static Prepared load(ResourceManager manager) {
+        // Select the top resource per ID before parsing. Never open another engine's rules.
+        var resources = new ArrayList<>(manager.findResources(ROOT, SynapheiaManifest::isRule).entrySet());
+        resources.sort(Map.Entry.comparingByKey(Comparator.comparing(Identifier::getPath)));
+        List<Rule> rules = new ArrayList<>(resources.size());
         Set<String> sourcePacks = new LinkedHashSet<>();
         int bytesRead = 0;
-        for (Map.Entry<Identifier, Resource> entry : resources.entrySet()) {
+        for (Map.Entry<Identifier, Resource> entry : resources) {
             Identifier resourceId = entry.getKey();
             Resource resource = entry.getValue();
             byte[] bytes = read(resourceId, resource);
@@ -53,21 +56,23 @@ final class SynapheiaManifest {
 
             Rule rule = parseRule(resourceId, resource.getPackId(), properties, blocks);
             rules.add(rule);
-            sourcePacks.add(resource.getPackId());
-            SynapheiaMetrics.event("ctm_rule_parsed", SynapheiaMode.SYNAPHEIA, 0L, fields(
-                    "rule_id", rule.id(), "method", rule.method().propertyValue(),
-                    "status", "accepted", "block_count", rule.blocks().size()
-            ));
+            sourcePacks.add(rule.sourcePack());
+            if (SynapheiaMetrics.enabled()) {
+                SynapheiaMetrics.event("ctm_rule_parsed", SynapheiaMode.SYNAPHEIA, 0L, fields(
+                        "rule_id", rule.id(), "method", rule.method().propertyValue(),
+                        "status", "accepted", "block_count", rule.blocks().size()
+                ));
+            }
         }
 
         if (rules.isEmpty()) {
-            throw new IllegalStateException("No active CTM rules target ERYDON blocks.");
+            throw new IllegalStateException("No active Themelios rules under minecraft:" + ROOT + "/.");
         }
         rules.sort(RULE_ORDER);
         long repeatCount = rules.stream().filter(rule -> rule.method() == Method.REPEAT).count();
         long overlayCount = rules.stream().filter(rule -> rule.method() == Method.OVERLAY_CTM).count();
         if (repeatCount == 0) {
-            throw new IllegalStateException("The active resource stack contains no ERYDON repeat rules.");
+            throw new IllegalStateException("The active resource stack contains no Themelios repeat rules.");
         }
         return new Prepared(List.copyOf(rules), String.join(", ", sourcePacks), bytesRead,
                 Math.toIntExact(repeatCount), Math.toIntExact(overlayCount), 0L);
@@ -168,7 +173,7 @@ final class SynapheiaManifest {
         try (var input = new ByteArrayInputStream(bytes)) {
             properties.load(input);
             return properties;
-        } catch (IOException exception) {
+        } catch (IOException | IllegalArgumentException exception) {
             throw new IllegalStateException("Unable to parse CTM rule " + id + ".", exception);
         }
     }
@@ -234,9 +239,9 @@ final class SynapheiaManifest {
         if (path.startsWith("textures/")) {
             path = path.substring("textures/".length());
         } else if (path.startsWith("./")) {
-            path = parent(resourceId.getPath()) + "/" + path.substring(2);
+            path = spriteDirectory(resourceId) + "/" + path.substring(2);
         } else if (path.indexOf('/') < 0) {
-            path = parent(resourceId.getPath()) + "/" + path;
+            path = spriteDirectory(resourceId) + "/" + path;
         }
         if (path.endsWith(".png")) {
             path = path.substring(0, path.length() - 4);
@@ -248,9 +253,10 @@ final class SynapheiaManifest {
         return id;
     }
 
-    private static String parent(String path) {
-        int slash = path.lastIndexOf('/');
-        return slash < 0 ? "" : path.substring(0, slash);
+    // Bare tiles and ./paths are relative to the original sprite tree.
+    private static String spriteDirectory(Identifier rule) {
+        String path = rule.getPath();
+        return SPRITE_ROOT + path.substring(ROOT.length(), path.lastIndexOf('/'));
     }
 
     private static String require(Properties properties, String key, Identifier resourceId) {
@@ -270,7 +276,7 @@ final class SynapheiaManifest {
     }
 
     private static IllegalStateException invalid(Identifier resourceId, String reason) {
-        return new IllegalStateException("Unsupported ERYDON CTM rule " + resourceId + ": " + reason + ".");
+        return new IllegalStateException("Unsupported Themelios CTM rule " + resourceId + ": " + reason + ".");
     }
 
     private static Map<String, Object> fields(Object... entries) {

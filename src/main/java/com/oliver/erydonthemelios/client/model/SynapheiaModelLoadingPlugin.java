@@ -59,10 +59,13 @@ public final class SynapheiaModelLoadingPlugin
     public void onInitializeModelLoader(SynapheiaManifest.Prepared prepared,
                                         ModelLoadingPlugin.Context pluginContext) {
         SynapheiaService.Snapshot snapshot = SynapheiaService.publish(prepared);
+        var meshes = new StoneMeshModel.Loader();
         pluginContext.modifyModelAfterBake().register(CTM_PHASE, (model, context) -> {
             model = CylinderCapGeometry.repair(context.resourceId() != null
                     ? context.resourceId() : context.topLevelId() == null ? null : context.topLevelId().id(), model);
-            return wrapModel(context.topLevelId(), model, snapshot);
+            ModelIdentifier id = context.topLevelId();
+            if (id != null) model = meshes.apply(id.id(), model, "inventory".equals(id.getVariant()));
+            return wrapModel(id, model, snapshot);
         });
     }
 
