@@ -11,10 +11,11 @@ import net.minecraft.util.math.random.Random;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.EnumMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 
-/** Repairs the shared cylinder caps once at bake time, with no extra rendered faces. */
+/** Welds the two cap fans and outside edges of the eight native strips once at bake time. */
 final class CylinderCapGeometry {
     // The authored strips round coincident corners to four decimal model units.
     private static final float CORNER_EPSILON = 0.00001F;
@@ -22,14 +23,32 @@ final class CylinderCapGeometry {
     private CylinderCapGeometry() { }
 
     static BakedModel repair(Identifier id, BakedModel model) {
-        if (!isCylinder(id) || !(model instanceof BasicBakedModel)) return model;
+        if (!isCylinder(id) || model == null || model.getClass() != BasicBakedModel.class) return model;
         Random random = Random.create(0);
+        List<BakedQuad> sides = model.getQuads(null, null, random);
+        if (sides.size() != 32) return model;
+        Sprite sprite = sides.get(0).getSprite();
+        var up = model.getQuads(null, Direction.UP, random);
+        var down = model.getQuads(null, Direction.DOWN, random);
+        var top = strips(up, Direction.UP, sprite);
+        var bottom = strips(down, Direction.DOWN, sprite);
+        List<Point> ring = ring(top);
+        if (ring.isEmpty() || !matches(top, ring) || !matches(bottom, ring)) return model;
+        // Same shape and size as the packaged masters. Leave adapted radii alone.
+        float apothem = (id.getPath().endsWith("small") ? 3.99375F : 7.9875F) / 16;
+        if (Math.abs(0.5F - apothem - ring.get(0).x) > CORNER_EPSILON) return model;
+        var wall = weld(sides, ring, sprite);
+        if (wall.size() != 16) return model;
         Map<Direction, List<BakedQuad>> faces = new EnumMap<>(Direction.class);
         for (Direction face : Direction.values()) {
-            List<BakedQuad> original = model.getQuads(null, face, random);
-            faces.put(face, face.getAxis() == Direction.Axis.Y ? repairCap(original, face) : original);
+            if (face.getAxis() == Direction.Axis.Y) {
+                faces.put(face, cap(face == Direction.UP ? up.get(0) : down.get(0), face, ring));
+            } else {
+                if (!model.getQuads(null, face, random).isEmpty()) return model;
+                faces.put(face, List.of());
+            }
         }
-        return new BasicBakedModel(model.getQuads(null, null, random), faces,
+        return new BasicBakedModel(wall, faces,
                 model.useAmbientOcclusion(), model.hasDepth(), model.isSideLit(),
                 model.getParticleSprite(), model.getTransformation(), model.getOverrides());
     }
@@ -42,31 +61,95 @@ final class CylinderCapGeometry {
                 || ("erydon".equals(id.getNamespace()) && path.startsWith("block/cylinder/")));
     }
 
-    private static List<BakedQuad> repairCap(List<BakedQuad> source, Direction face) {
-        if (source.size() != 8) return source;
+    private static boolean compatible(BakedQuad quad, Sprite sprite) {
+        int[] data = quad.getVertexData();
+        if (sprite == null || quad.getSprite() != sprite || data.length != 32
+                || quad.getColorIndex() != -1 || !quad.hasShade()) return false;
+        for (int i = 0; i < 32; i += 8) {
+            if (data[i + 3] != -1 || data[i + 6] != 0) return false;
+        }
+        return true;
+    }
+
+    private static List<List<Point>> strips(List<BakedQuad> source, Direction face, Sprite sprite) {
+        if (source.size() != 8) return List.of();
         List<List<Point>> polygons = new ArrayList<>();
-        BakedQuad first = source.get(0);
         float height = face == Direction.UP ? 1.0F : 0.0F;
         for (BakedQuad quad : source) {
-            if (quad.getFace() != face || quad.getSprite() != first.getSprite()) return source;
+            if (quad.getFace() != face || !compatible(quad, sprite)) return List.of();
             int[] data = quad.getVertexData();
-            if (data.length != 32) return source;
             List<Point> polygon = new ArrayList<>();
-            for (int vertex = 0; vertex < 4; vertex++) {
-                int offset = vertex * 8;
-                if (Math.abs(Float.intBitsToFloat(data[offset + 1]) - height) > CORNER_EPSILON) {
-                    return source;
-                }
+            for (int offset = 0; offset < 32; offset += 8) {
+                float y = Float.intBitsToFloat(data[offset + 1]);
+                if (!Float.isFinite(y) || Math.abs(y - height) > CORNER_EPSILON) return List.of();
                 polygon.add(new Point(Float.intBitsToFloat(data[offset]),
                         Float.intBitsToFloat(data[offset + 2])));
             }
             polygons.add(polygon);
         }
-        List<List<Point>> caps = retile(polygons, face == Direction.UP);
-        if (caps.isEmpty()) return source;
+        return polygons;
+    }
+
+    private static int corner(Point point, List<Point> ring) {
+        for (int i = 0; i < ring.size(); i++) {
+            if (point.distanceSquared(ring.get(i)) < CORNER_EPSILON * CORNER_EPSILON) return i;
+        }
+        return -1;
+    }
+
+    private static boolean matches(List<List<Point>> strips, List<Point> ring) {
+        if (strips.size() != 8) return false;
+        var footprints = new HashSet<Integer>();
+        for (var strip : strips) {
+            int mask = 0;
+            for (Point point : strip) {
+                int index = corner(point, ring);
+                if (index < 0) return false;
+                mask |= 1 << index;
+            }
+            footprints.add(mask);
+        }
+        // Each rectangle spans two opposite edges of the 16-gon.
+        for (int i = 0; i < 8; i++) {
+            int edge = 1 << i | 1 << ((i + 1) % 8);
+            if (!footprints.contains(edge | edge << 8)) return false;
+        }
+        return true;
+    }
+
+    private static List<BakedQuad> weld(List<BakedQuad> source, List<Point> ring, Sprite sprite) {
+        var result = new ArrayList<BakedQuad>(16);
+        var spans = new HashSet<Integer>();
+        for (var quad : source) {
+            if (!compatible(quad, sprite) || quad.getFace().getAxis() == Direction.Axis.Y) return List.of();
+            int[] data = quad.getVertexData().clone();
+            int low = 0, high = 0;
+            for (int offset = 0; offset < 32; offset += 8) {
+                int index = corner(new Point(Float.intBitsToFloat(data[offset]),
+                        Float.intBitsToFloat(data[offset + 2])), ring);
+                if (index < 0) return List.of();
+                float y = Float.intBitsToFloat(data[offset + 1]);
+                if (Math.abs(y) < CORNER_EPSILON) low |= 1 << index;
+                else if (Math.abs(y - 1) < CORNER_EPSILON) high |= 1 << index;
+                else return List.of();
+                data[offset] = Float.floatToRawIntBits(ring.get(index).x);
+                data[offset + 1] = Float.floatToRawIntBits(y < 0.5F ? 0 : 1);
+                data[offset + 2] = Float.floatToRawIntBits(ring.get(index).z);
+            }
+            if (low != high || Integer.bitCount(low) != 2 || !spans.add(low)) return List.of();
+            int gap = 31 - Integer.numberOfLeadingZeros(low) - Integer.numberOfTrailingZeros(low);
+            if (gap == 7 || gap == 9) continue; // A chord inside the solid.
+            if (gap != 1 && gap != 15) return List.of();
+            result.add(new BakedQuad(data, quad.getColorIndex(), quad.getFace(), sprite, quad.hasShade()));
+        }
+        return List.copyOf(result);
+    }
+
+    private static List<BakedQuad> cap(BakedQuad first, Direction face, List<Point> ring) {
+        float height = face == Direction.UP ? 1.0F : 0.0F;
         List<BakedQuad> result = new ArrayList<>(8);
         Sprite sprite = first.getSprite();
-        for (List<Point> cap : caps) {
+        for (List<Point> cap : fan(ring, face == Direction.UP)) {
             int[] data = first.getVertexData().clone();
             for (int vertex = 0; vertex < 4; vertex++) {
                 Point point = cap.get(vertex);
@@ -75,9 +158,10 @@ final class CylinderCapGeometry {
                 data[offset + 1] = Float.floatToRawIntBits(height);
                 data[offset + 2] = Float.floatToRawIntBits(point.z());
                 // One block-space projection for the entire cap; never shrink each patch.
-                data[offset + 4] = Float.floatToRawIntBits(sprite.getFrameU(point.x() * 16.0F));
-                data[offset + 5] = Float.floatToRawIntBits(sprite.getFrameV(
-                        (face == Direction.UP ? point.z() : 1.0F - point.z()) * 16.0F));
+                data[offset + 4] = Float.floatToRawIntBits(sprite.getMinU()
+                        + point.x() * (sprite.getMaxU() - sprite.getMinU()));
+                data[offset + 5] = Float.floatToRawIntBits(sprite.getMinV()
+                        + (face == Direction.UP ? point.z() : 1.0F - point.z()) * (sprite.getMaxV() - sprite.getMinV()));
             }
             result.add(new BakedQuad(data, first.getColorIndex(), face, sprite, first.hasShade()));
         }
@@ -85,6 +169,11 @@ final class CylinderCapGeometry {
     }
 
     static List<List<Point>> retile(List<List<Point>> polygons, boolean up) {
+        var ring = ring(polygons);
+        return ring.isEmpty() ? List.of() : fan(ring, up);
+    }
+
+    private static List<Point> ring(List<List<Point>> polygons) {
         List<Point> corners = new ArrayList<>();
         for (List<Point> polygon : polygons) {
             for (Point point : polygon) {
@@ -115,6 +204,10 @@ final class CylinderCapGeometry {
             if (Math.abs(point.distanceSquared(new Point(0.5F, 0.5F)) - radiusSquared) > CORNER_EPSILON
                     || Math.abs(turn - Math.PI / 8) > 0.001) return List.of();
         }
+        return corners;
+    }
+
+    private static List<List<Point>> fan(List<Point> corners, boolean up) {
         List<List<Point>> result = new ArrayList<>(8);
         Point centre = new Point(0.5F, 0.5F);
         for (int index = 0; index < 16; index += 2) {

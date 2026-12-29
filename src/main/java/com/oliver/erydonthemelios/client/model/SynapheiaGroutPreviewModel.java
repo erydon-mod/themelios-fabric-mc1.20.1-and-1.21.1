@@ -186,8 +186,8 @@ final class SynapheiaGroutPreviewModel extends ForwardingBakedModel {
             data[offset + 1] = Float.floatToRawIntBits(vertex.y());
             data[offset + 2] = Float.floatToRawIntBits(vertex.z());
             data[offset + 3] = vertex.color();
-            data[offset + 4] = Float.floatToRawIntBits(sprite.getFrameU(vertex.sourceU() * 16.0F));
-            data[offset + 5] = Float.floatToRawIntBits(sprite.getFrameV(vertex.sourceV() * 16.0F));
+            data[offset + 4] = Float.floatToRawIntBits(sprite.getFrameU(vertex.sourceU()));
+            data[offset + 5] = Float.floatToRawIntBits(sprite.getFrameV(vertex.sourceV()));
             data[offset + 6] = vertex.lightmap();
             if (vertex.hasNormal()) {
                 data[offset + 7] = normalByte(vertex.normalX())

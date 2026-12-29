@@ -102,7 +102,7 @@ def resources():
             tone = "dark" if material in DARK_GROUT else "light"
             tiles = " ".join(f"textures/{stock_bank}/{phase}" for phase in STAGGERED_PHASES)
             matches = " ".join("themelios:" + name for name in block_ids)
-            rule = ASSETS / "minecraft/optifine/ctm/themelios" / tiled / f"a_{tiled}_base.properties"
+            rule = ASSETS / "minecraft/synapheia/themelios" / tiled / f"a_{tiled}_base.properties"
             outputs[rule] = (
                 "method=repeat\nwidth=6\nheight=6\nsynapheiaRepeatSelection=staggered_random\n"
                 f"synapheiaGrout={finish}_{tone}\ntiles={tiles}\nmatchBlocks={matches}\n"
