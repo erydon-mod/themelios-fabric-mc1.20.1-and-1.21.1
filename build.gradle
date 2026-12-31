@@ -257,6 +257,10 @@ tasks.withType(ProcessResources).configureEach {
     filteringCharset = 'UTF-8'
     inputs.property('version', project.version)
     inputs.property('familyCompatibilityGeneration', familyCompatibilityGeneration)
+    // Keep the unmodified notice in the JAR, outside Minecraft's lowercase resource paths.
+    filesMatching('assets/themelios/font/OFL-1.1.txt') {
+        path = 'META-INF/licenses/Cinzel-OFL-1.1.txt'
+    }
     filesMatching('fabric.mod.json') {
         expand('version': project.version)
     }
