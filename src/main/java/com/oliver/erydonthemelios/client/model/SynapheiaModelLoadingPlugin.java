@@ -76,6 +76,7 @@ public final class SynapheiaModelLoadingPlugin
                 || !ErydonThemelios.MOD_ID.equals(modelId.getNamespace())) return model;
         Identifier blockId = new Identifier(modelId.getNamespace(), modelId.getPath());
         if ("inventory".equals(modelId.getVariant())) {
+            model = StoneInventoryModel.fit(modelId.getPath(), model);
             var groutRule = snapshot.groutRuleFor(blockId);
             return groutRule == null ? model : new SynapheiaGroutPreviewModel(model, groutRule);
         }

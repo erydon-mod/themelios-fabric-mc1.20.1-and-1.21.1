@@ -21,7 +21,14 @@ tasks.register('verifyInventoryIcons', Exec) {
     commandLine 'python', '-B', 'tools/audit_inventory_icons.py'
 }
 
+tasks.register('auditStoneMeshes', Exec) {
+    group = 'verification'
+    description = 'Traces placed and inventory geometry to the reviewed stone shells without editing source files.'
+    commandLine 'python', '-B', 'tools/audit_stone_meshes.py'
+}
+
 tasks.named('check') {
+    dependsOn tasks.named('auditStoneMeshes')
     dependsOn tasks.named('verifyCatalogueTags'), tasks.named('testCatalogueTags'), tasks.named('verifyInventoryIcons')
 }
 
@@ -78,6 +85,8 @@ configurations.configureEach {
         }
     }
 }
+
+apply from: 'gradle/renderer.gradle'
 
 dependencies {
     minecraft "com.mojang:minecraft:${minecraft_version}"
@@ -248,6 +257,10 @@ tasks.withType(ProcessResources).configureEach {
     filteringCharset = 'UTF-8'
     inputs.property('version', project.version)
     inputs.property('familyCompatibilityGeneration', familyCompatibilityGeneration)
+    // Keep the unmodified notice in the JAR, outside Minecraft's lowercase resource paths.
+    filesMatching('assets/themelios/font/OFL-1.1.txt') {
+        path = 'META-INF/licenses/Cinzel-OFL-1.1.txt'
+    }
     filesMatching('fabric.mod.json') {
         expand('version': project.version)
     }

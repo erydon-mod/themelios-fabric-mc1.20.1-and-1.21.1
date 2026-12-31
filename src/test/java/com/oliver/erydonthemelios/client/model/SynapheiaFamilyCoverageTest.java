@@ -52,6 +52,39 @@ final class SynapheiaFamilyCoverageTest {
     }
 
     @Test
+    void indexedRuleSelectionMatchesTheOrderedNativeRules() throws Exception {
+        var snapshot = publish(productionRules());
+        Identifier unknown = id("themelios:block/unmatched_input");
+        for (var entry : snapshot.rulesByBlock().entrySet()) {
+            var rules = entry.getValue();
+            var sources = new java.util.LinkedHashSet<Identifier>();
+            sources.add(unknown);
+            for (var rule : rules) {
+                assertEquals(rule.id(), snapshot.ruleId(rule));
+                sources.addAll(rule.matchTiles());
+                sources.add(rule.tiles().get(0));
+                sources.add(rule.tiles().get(rule.tiles().size() - 1));
+            }
+            for (Identifier source : sources) {
+                boolean alreadyRepeated = rules.stream().anyMatch(rule ->
+                        rule.method() == SynapheiaManifest.Method.REPEAT && rule.grout() == null
+                                && rule.tiles().contains(source));
+                for (Direction face : Direction.values()) {
+                    SynapheiaManifest.Rule expected = null;
+                    for (var rule : rules) {
+                        if (!alreadyRepeated && rule.method() == SynapheiaManifest.Method.REPEAT
+                                && rule.matches(face, source)) {
+                            expected = rule;
+                            break;
+                        }
+                    }
+                    assertSame(expected, snapshot.repeatRuleFor(entry.getKey(), face, source));
+                }
+            }
+        }
+    }
+
+    @Test
     void oldPackFullBlockRuleKeepsItsTilesFaceFilterAndSpriteFilterOnShapes() {
         Identifier source = id("erydon:block/aganite_block");
         SynapheiaManifest.Rule pack = rule("pack_base", SynapheiaManifest.Method.REPEAT,

@@ -47,6 +47,7 @@ final class SynapheiaRepeatBakedModel extends ForwardingBakedModel {
     private final Identifier blockId;
     private final SynapheiaService.Snapshot snapshot;
     private final SynapheiaManifest.Rule groutRule;
+    private final boolean hasOverlay;
 
     SynapheiaRepeatBakedModel(BakedModel wrapped,
                              ModelIdentifier modelId,
@@ -57,6 +58,8 @@ final class SynapheiaRepeatBakedModel extends ForwardingBakedModel {
         this.blockId = blockId;
         this.snapshot = snapshot;
         this.groutRule = snapshot.groutRuleFor(blockId);
+        this.hasOverlay = snapshot.rulesFor(blockId).stream()
+                .anyMatch(rule -> rule.method() == SynapheiaManifest.Method.OVERLAY_CTM);
     }
 
     @Override
@@ -84,7 +87,8 @@ final class SynapheiaRepeatBakedModel extends ForwardingBakedModel {
             return;
         }
 
-        long startedNanos = System.nanoTime();
+        boolean metricsEnabled = SynapheiaMetrics.enabled();
+        long startedNanos = metricsEnabled ? System.nanoTime() : 0L;
         List<CapturedQuad> captured = new ArrayList<>();
         context.pushTransform(quad -> {
             captured.add(capture(quad));
@@ -97,7 +101,7 @@ final class SynapheiaRepeatBakedModel extends ForwardingBakedModel {
         }
 
         QuadEmitter emitter = context.getEmitter();
-        Map<OverlayKey, SynapheiaManifest.Rule> overlays = new LinkedHashMap<>();
+        Map<OverlayKey, SynapheiaManifest.Rule> overlays = null;
         boolean transportGrout = groutRule != null && ErydonTiledRelief.supportsContext(context);
         int emitted = 0;
         for (CapturedQuad quad : captured) {
@@ -110,27 +114,32 @@ final class SynapheiaRepeatBakedModel extends ForwardingBakedModel {
                 emitted += emitRepeat(emitter, quad, repeatRule, state, pos, transportGrout);
             }
 
-            if (isUnitSquare(quad)) {
+            if (hasOverlay && isUnitSquare(quad)) {
                 for (SynapheiaManifest.Rule overlayRule : snapshot.overlayRulesFor(
                         blockId, quad.lightFace(), quad.sourceSprite())) {
-                    overlays.putIfAbsent(new OverlayKey(overlayRule.id(), quad.lightFace()), overlayRule);
+                    if (overlays == null) overlays = new LinkedHashMap<>();
+                    overlays.putIfAbsent(new OverlayKey(snapshot.ruleId(overlayRule), quad.lightFace()), overlayRule);
                 }
             }
         }
-        for (Map.Entry<OverlayKey, SynapheiaManifest.Rule> entry : overlays.entrySet()) {
-            emitOverlay(emitter, view, state, pos, entry.getKey().face(), entry.getValue());
-            emitted++;
+        if (overlays != null) {
+            for (Map.Entry<OverlayKey, SynapheiaManifest.Rule> entry : overlays.entrySet()) {
+                emitOverlay(emitter, view, state, pos, entry.getKey().face(), entry.getValue());
+                emitted++;
+            }
         }
 
-        SynapheiaMetrics.event("chunk_rebuild_phase", SynapheiaMode.SYNAPHEIA,
-                snapshot.generation(), fields(
-                        "phase", "synapheia_ctm", "state", "sample",
-                        "duration_ns", System.nanoTime() - startedNanos,
-                        "input_surface_count", captured.size(),
-                        "emitted_surface_count", emitted,
-                        "overlay_surface_count", overlays.size(),
-                        "model_identifier", modelId.toString(), "block_id", blockId.toString()
-                ));
+        if (metricsEnabled) {
+            SynapheiaMetrics.event("chunk_rebuild_phase", SynapheiaMode.SYNAPHEIA,
+                    snapshot.generation(), fields(
+                            "phase", "synapheia_ctm", "state", "sample",
+                            "duration_ns", System.nanoTime() - startedNanos,
+                            "input_surface_count", captured.size(),
+                            "emitted_surface_count", emitted,
+                            "overlay_surface_count", overlays == null ? 0 : overlays.size(),
+                            "model_identifier", modelId.toString(), "block_id", blockId.toString()
+                    ));
+        }
     }
 
     static void clearCaches() {
@@ -203,21 +212,20 @@ final class SynapheiaRepeatBakedModel extends ForwardingBakedModel {
 
     private static CapturedQuad capture(MutableQuadView quad) {
         Sprite sprite = spriteFinder().find(quad);
-        List<SpiralStairCtmGeometry.Vertex> vertices = new ArrayList<>(4);
-        for (int vertexIndex = 0; vertexIndex < 4; vertexIndex++) {
-            boolean hasNormal = quad.hasNormal(vertexIndex);
-            vertices.add(new SpiralStairCtmGeometry.Vertex(
-                    quad.x(vertexIndex), quad.y(vertexIndex), quad.z(vertexIndex),
-                    quad.color(vertexIndex), quad.lightmap(vertexIndex), hasNormal,
-                    hasNormal ? quad.normalX(vertexIndex) : 0.0F,
-                    hasNormal ? quad.normalY(vertexIndex) : 0.0F,
-                    hasNormal ? quad.normalZ(vertexIndex) : 0.0F,
-                    quad.u(vertexIndex), quad.v(vertexIndex)
-            ));
-        }
+        var vertices = List.of(captureVertex(quad, 0), captureVertex(quad, 1),
+                captureVertex(quad, 2), captureVertex(quad, 3));
         return new CapturedQuad(quad.lightFace(), quad.nominalFace(), quad.cullFace(),
-                quad.material(), quad.colorIndex(), quad.tag(), sprite.getContents().getId(),
-                List.copyOf(vertices));
+                quad.material(), quad.colorIndex(), quad.tag(), sprite.getContents().getId(), vertices);
+    }
+
+    private static SpiralStairCtmGeometry.Vertex captureVertex(QuadView quad, int index) {
+        boolean normal = quad.hasNormal(index);
+        return new SpiralStairCtmGeometry.Vertex(quad.x(index), quad.y(index), quad.z(index),
+                quad.color(index), quad.lightmap(index), normal,
+                normal ? quad.normalX(index) : 0.0F,
+                normal ? quad.normalY(index) : 0.0F,
+                normal ? quad.normalZ(index) : 0.0F,
+                quad.u(index), quad.v(index));
     }
 
     private int emitRepeat(QuadEmitter emitter,
@@ -227,7 +235,7 @@ final class SynapheiaRepeatBakedModel extends ForwardingBakedModel {
                            BlockPos pos,
                            boolean transportGrout) {
         List<SpiralStairCtmGeometry.Fragment> fragments =
-                SpiralStairCtmGeometry.split(quad.lightFace(), quad.vertices());
+                SynapheiaCellGeometry.split(quad.lightFace(), quad.vertices());
         if (fragments.isEmpty()) {
             throw new IllegalStateException("Synapheia could not split " + modelId
                     + " face " + quad.lightFace() + ".");
@@ -272,12 +280,14 @@ final class SynapheiaRepeatBakedModel extends ForwardingBakedModel {
                 }
             }
         }
-        SynapheiaMetrics.event("stage_invoked", SynapheiaMode.SYNAPHEIA, snapshot.generation(), fields(
-                "stage", "repeat", "model_identifier", modelId.toString(),
-                "block_id", blockId.toString(), "rule_id", rule.id(),
-                "block_pos", List.of(pos.getX(), pos.getY(), pos.getZ()),
-                "emitted_surface_count", emitted, "blockstate", state.toString()
-        ));
+        if (SynapheiaMetrics.enabled()) {
+            SynapheiaMetrics.event("stage_invoked", SynapheiaMode.SYNAPHEIA, snapshot.generation(), fields(
+                    "stage", "repeat", "model_identifier", modelId.toString(),
+                    "block_id", blockId.toString(), "rule_id", rule.id(),
+                    "block_pos", List.of(pos.getX(), pos.getY(), pos.getZ()),
+                    "emitted_surface_count", emitted, "blockstate", state.toString()
+            ));
+        }
         return emitted;
     }
 
@@ -399,11 +409,13 @@ final class SynapheiaRepeatBakedModel extends ForwardingBakedModel {
         emitter.material(material);
         emitter.emit();
 
-        SynapheiaMetrics.event("tile_selected", SynapheiaMode.SYNAPHEIA, snapshot.generation(), fields(
-                "stage", "overlay_ctm", "rule_id", rule.id(), "tile_index", tileIndex,
-                "connection_mask", mask, "face_direction", face.getName(),
-                "block_pos", List.of(pos.getX(), pos.getY(), pos.getZ())
-        ));
+        if (SynapheiaMetrics.enabled()) {
+            SynapheiaMetrics.event("tile_selected", SynapheiaMode.SYNAPHEIA, snapshot.generation(), fields(
+                    "stage", "overlay_ctm", "rule_id", rule.id(), "tile_index", tileIndex,
+                    "connection_mask", mask, "face_direction", face.getName(),
+                    "block_pos", List.of(pos.getX(), pos.getY(), pos.getZ())
+            ));
+        }
     }
 
     private static int connectionMask(BlockRenderView view,
