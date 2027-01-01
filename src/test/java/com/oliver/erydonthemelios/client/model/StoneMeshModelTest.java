@@ -189,18 +189,55 @@ final class StoneMeshModelTest {
             assertNotSame(original, result, parts.toString());
             assertSame(result, loader.apply(id(name), original, inventory));
             var random = Random.create(0);
-            var quads = new ArrayList<>(result.getQuads(null, null, random));
-            for (Direction d : Direction.values()) quads.addAll(result.getQuads(null, d, random));
-            assertFalse(quads.isEmpty());
-            for (var q : quads) {
-                assertSame(sprite, q.getSprite());
-                int[] data = q.getVertexData();
-                assertEquals(q.getFace(), BakedQuadFactory.decodeDirection(data));
-                for (int i = 0; i < 32; i += 8) {
-                    float u = Float.intBitsToFloat(data[i + 4]), v = Float.intBitsToFloat(data[i + 5]);
-                    assertTrue(sprite.getMinU() <= u && u <= sprite.getMaxU());
-                    assertTrue(sprite.getMinV() <= v && v <= sprite.getMaxV());
+            var drawn = new HashSet<Tile>();
+            for (var quad : result.getQuads(null, null, random)) checkFace(quad, null, drawn);
+            for (Direction side : Direction.values()) {
+                for (var quad : result.getQuads(null, side, random)) checkFace(quad, side, drawn);
+            }
+            assertFalse(drawn.isEmpty());
+        }
+
+        private record Tile(Direction normal, int plane, int u, int v) {}
+
+        // Only these stock rectangular shells are authored on the sixteenth grid.
+        // Inspect baked vertices, independently of the shell construction logic.
+        private void checkFace(BakedQuad quad, Direction cull, HashSet<Tile> drawn) {
+            assertSame(sprite, quad.getSprite());
+            int[] data = quad.getVertexData();
+            Direction side = quad.getFace();
+            assertEquals(side, BakedQuadFactory.decodeDirection(data));
+            int n = side.getAxis().ordinal();
+            int u = n == 0 ? 2 : 0;
+            int v = n == 1 ? 2 : 1;
+            int[][] vertex = new int[4][3];
+            for (int i = 0; i < 4; i++) {
+                for (int axis = 0; axis < 3; axis++) {
+                    float value = Float.intBitsToFloat(data[i * 8 + axis]) * 16;
+                    vertex[i][axis] = Math.round(value);
+                    assertEquals((float) vertex[i][axis], value, parts.toString());
                 }
+                assertEquals(vertex[0][n], vertex[i][n]);
+            }
+            int plane = vertex[0][n];
+            int left = Math.min(vertex[0][u], vertex[2][u]), right = Math.max(vertex[0][u], vertex[2][u]);
+            int bottom = Math.min(vertex[0][v], vertex[2][v]), top = Math.max(vertex[0][v], vertex[2][v]);
+            assertTrue(left < right && bottom < top);
+            boolean boundary = plane == (side.getDirection() == Direction.AxisDirection.POSITIVE ? 16 : 0);
+            assertEquals(boundary && left >= 0 && bottom >= 0 && right <= 16 && top <= 16 ? side : null, cull);
+            for (int x = left; x < right; x++) for (int y = bottom; y < top; y++) {
+                Tile tile = new Tile(side, plane, x, y);
+                if (!drawn.add(tile)) fail("Duplicate visible area " + tile + " for " + parts);
+            }
+            for (int i = 0; i < 4; i++) {
+                float a = vertex[i][u] / 16F - Math.floorDiv(left, 16);
+                float b = vertex[i][v] / 16F - Math.floorDiv(bottom, 16);
+                if (side == Direction.NORTH || side == Direction.EAST) a = 1 - a;
+                if (side != Direction.UP) b = 1 - b;
+                assertTrue(a >= 0 && a <= 1 && b >= 0 && b <= 1);
+                assertEquals(a, (Float.intBitsToFloat(data[8 * i + 4]) - sprite.getMinU())
+                        / (sprite.getMaxU() - sprite.getMinU()), 1.0e-6);
+                assertEquals(b, (Float.intBitsToFloat(data[8 * i + 5]) - sprite.getMinV())
+                        / (sprite.getMaxV() - sprite.getMinV()), 1.0e-6);
             }
         }
     }

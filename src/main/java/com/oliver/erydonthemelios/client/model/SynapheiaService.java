@@ -10,10 +10,13 @@ import net.minecraft.util.Identifier;
 import net.minecraft.util.math.Direction;
 
 import java.util.ArrayList;
+import java.util.Collections;
+import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicLong;
 
@@ -28,7 +31,13 @@ final class SynapheiaService {
     static Snapshot publish(SynapheiaManifest.Prepared prepared) {
         long generation = NEXT_GENERATION.incrementAndGet();
         Map<Identifier, LinkedHashSet<SynapheiaManifest.Rule>> mutable = new LinkedHashMap<>();
+        // All aliases and sibling shapes use the original rule objects. Index
+        // once per reload without hashing a rule's entire block and tile lists.
+        var lookups = new IdentityHashMap<SynapheiaManifest.Rule, RuleLookup>();
         for (SynapheiaManifest.Rule rule : prepared.rules()) {
+            Set<Identifier> repeatOutputs = rule.method() == SynapheiaManifest.Method.REPEAT && rule.grout() == null
+                    ? Set.copyOf(rule.tiles()) : Set.of();
+            lookups.put(rule, new RuleLookup(new SpriteKey(generation, rule.id()), repeatOutputs));
             for (Identifier block : rule.blocks()) {
                 mutable.computeIfAbsent(block, ignored -> new LinkedHashSet<>()).add(rule);
                 if (!ErydonThemelios.MOD_ID.equals(block.getNamespace())) {
@@ -51,7 +60,7 @@ final class SynapheiaService {
         Map<Identifier, List<SynapheiaManifest.Rule>> byBlock = new LinkedHashMap<>();
         mutable.forEach((block, rules) -> byBlock.put(block, List.copyOf(rules)));
 
-        Snapshot published = new Snapshot(generation, Map.copyOf(byBlock),
+        Snapshot published = new Snapshot(generation, Map.copyOf(byBlock), Collections.unmodifiableMap(lookups),
                 prepared.repeatRuleCount(), prepared.overlayRuleCount(), prepared.sourcePacks());
         SPRITES.clear();
         SynapheiaRepeatBakedModel.clearCaches();
@@ -78,7 +87,9 @@ final class SynapheiaService {
         if (snapshot.generation() != current.generation() || !snapshot.active()) {
             return null;
         }
-        SpriteKey key = new SpriteKey(snapshot.generation(), rule.id());
+        SpriteKey key = snapshot.lookups().get(rule).spriteKey();
+        List<Sprite> cached = SPRITES.get(key);
+        if (cached != null) return cached;
         return SPRITES.computeIfAbsent(key, ignored -> {
             var atlas = MinecraftClient.getInstance().getSpriteAtlas(PlayerScreenHandler.BLOCK_ATLAS_TEXTURE);
             List<Sprite> result = rule.tiles().stream().map(atlas).toList();
@@ -103,11 +114,12 @@ final class SynapheiaService {
 
     record Snapshot(long generation,
                     Map<Identifier, List<SynapheiaManifest.Rule>> rulesByBlock,
+                    Map<SynapheiaManifest.Rule, RuleLookup> lookups,
                     int repeatRuleCount,
                     int overlayRuleCount,
                     String sourcePacks) {
         static Snapshot empty() {
-            return new Snapshot(0L, Map.of(), 0, 0, "<initial>");
+            return new Snapshot(0L, Map.of(), Map.of(), 0, 0, "<initial>");
         }
 
         boolean active() {
@@ -116,6 +128,10 @@ final class SynapheiaService {
 
         List<SynapheiaManifest.Rule> rulesFor(Identifier blockId) {
             return rulesByBlock.getOrDefault(blockId, List.of());
+        }
+
+        String ruleId(SynapheiaManifest.Rule rule) {
+            return lookups.get(rule).spriteKey().ruleId();
         }
 
         SynapheiaManifest.Rule groutRuleFor(Identifier blockId) {
@@ -127,8 +143,7 @@ final class SynapheiaService {
                                                Identifier sourceSprite) {
             List<SynapheiaManifest.Rule> rules = rulesFor(blockId);
             for (SynapheiaManifest.Rule rule : rules) {
-                if (rule.method() == SynapheiaManifest.Method.REPEAT && rule.grout() == null
-                        && rule.tiles().contains(sourceSprite)) {
+                if (sourceSprite != null && lookups.get(rule).repeatOutputs().contains(sourceSprite)) {
                     return null;
                 }
             }
@@ -144,17 +159,21 @@ final class SynapheiaService {
         List<SynapheiaManifest.Rule> overlayRulesFor(Identifier blockId,
                                                       Direction face,
                                                       Identifier sourceSprite) {
-            List<SynapheiaManifest.Rule> result = new ArrayList<>();
+            List<SynapheiaManifest.Rule> result = null;
             for (SynapheiaManifest.Rule rule : rulesFor(blockId)) {
                 if (rule.method() == SynapheiaManifest.Method.OVERLAY_CTM
                         && rule.matches(face, sourceSprite)) {
+                    if (result == null) result = new ArrayList<>(1);
                     result.add(rule);
                 }
             }
-            return List.copyOf(result);
+            return result == null ? List.of() : List.copyOf(result);
         }
     }
 
     private record SpriteKey(long generation, String ruleId) {
+    }
+
+    private record RuleLookup(SpriteKey spriteKey, Set<Identifier> repeatOutputs) {
     }
 }

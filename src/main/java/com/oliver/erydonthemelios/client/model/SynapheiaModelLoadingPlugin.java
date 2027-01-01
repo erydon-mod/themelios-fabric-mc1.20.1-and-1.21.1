@@ -75,6 +75,7 @@ public final class SynapheiaModelLoadingPlugin
         }
         Identifier blockId = modelId.id();
         if ("inventory".equals(modelId.getVariant())) {
+            model = StoneInventoryModel.fit(blockId.getPath(), model);
             var groutRule = snapshot.groutRuleFor(blockId);
             return groutRule == null ? model : new SynapheiaGroutPreviewModel(model, groutRule);
         }

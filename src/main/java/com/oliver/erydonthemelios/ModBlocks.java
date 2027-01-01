@@ -4,6 +4,7 @@ import com.oliver.erydonthemelios.block.HorizontalSliceBlock;
 import com.oliver.erydonthemelios.block.LayerBlock;
 import com.oliver.erydonthemelios.block.LayerVerticalBlock;
 import com.oliver.erydonthemelios.block.PostBlock;
+import com.oliver.erydonthemelios.block.StoneSlabBlock;
 import com.oliver.erydonthemelios.block.VerticalSliceBlock;
 import com.oliver.erydonthemelios.block.CylinderBlock;
 import com.oliver.erydonthemelios.block.CorniceBlock;
@@ -13,7 +14,6 @@ import net.minecraft.block.AbstractBlock;
 import net.minecraft.block.Block;
 import net.minecraft.block.Blocks;
 import net.minecraft.block.MapColor;
-import net.minecraft.block.SlabBlock;
 import net.minecraft.block.StairsBlock;
 import net.minecraft.block.WallBlock;
 import net.minecraft.item.Item;
@@ -57,7 +57,7 @@ public final class ModBlocks {
             blocks.put(name, registerBlock(name, createStoneBlock()));
         }
         for (String name : ModBlockIds.SLABS) {
-            blocks.put(name, registerBlock(name, new SlabBlock(createStoneShapeSettings())));
+            blocks.put(name, registerBlock(name, new StoneSlabBlock(createStoneShapeSettings())));
         }
         for (String name : ModBlockIds.STAIRS) {
             blocks.put(name, registerBlock(name, new StairsBlock(Blocks.STONE.getDefaultState(), createStoneShapeSettings())));

@@ -56,6 +56,11 @@ public class PostBlock extends Block implements Waterloggable {
     }
 
     @Override
+    public boolean isSideInvisible(BlockState state, BlockState neighbor, Direction side) {
+        return StoneFaceCulling.hidden(state, neighbor, side);
+    }
+
+    @Override
     public VoxelShape getOutlineShape(BlockState state, BlockView world, BlockPos pos, ShapeContext context) {
         return SHAPES[state.get(AXIS).ordinal()][state.get(LAYERS) - 1];
     }
