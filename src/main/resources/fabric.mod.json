@@ -54,9 +54,6 @@
   },
   "suggests": {
     "modmenu": "*",
-    "roughlyenoughitems": "*",
-    "jei": "*",
-    "emi": "*",
     "axiom": "*"
   }
 }
